@@ -54,6 +54,7 @@ import java.util.List;
  * <h2>Writing YAML</h2>
  * <pre>{@code
  * String yaml = LSYAML.write(node);
+ * // or
  * LSYAML.writeToFile(node, Path.of("config.yaml"));
  * }</pre>
  */
@@ -279,8 +280,11 @@ public final class LSYAML {
      */
     public static void writeToFile(@NotNull YamlNode node, @NotNull Path path) {
         try {
-            String yaml = write(node);
-            Files.writeString(path, yaml, StandardCharsets.UTF_8);
+            Path parent = path.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Files.writeString(path, write(node), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write file: " + path, e);
         }
