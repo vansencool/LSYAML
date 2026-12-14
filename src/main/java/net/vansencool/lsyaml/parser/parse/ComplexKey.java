@@ -54,8 +54,8 @@ public final class ComplexKey {
             return descend(indent, true);
         }
         char first = keyContent.charAt(0);
-        if (first == '{') return Flow.map(keyContent);
-        if (first == '[') return Flow.list(keyContent);
+        if (first == '{') return Flow.map(keyContent, new Origins(session.cursor(), null));
+        if (first == '[') return Flow.list(keyContent, new Origins(session.cursor(), null));
         if (Scan.hasUnquotedColon(keyContent)) {
             YamlNode inline = inlineMap(keyContent, indent + 2);
             return inline != null ? inline : session.reparseInline(indent + 2, keyContent, '?');
@@ -81,15 +81,12 @@ public final class ComplexKey {
             return null;
         }
 
-        int line = cursor.line();
         MapNode map = new MapNode();
-        map.getMetadata().setLine(line);
+        cursor.place(map, content.start());
 
+        int valueOffset = key.value().start();
         YamlNode value = session.values().parse(key.value(), mapIndent);
-        if (value.getMetadata().getLine() < 0) {
-            value.getMetadata().setLine(line);
-            value.getMetadata().setColumn(mapIndent + key.key().length() + 3);
-        }
+        cursor.place(value, valueOffset);
         MapNode.MapEntry entry = new MapNode.MapEntry(key.key(), value, key.keyStyle());
         map.putEntry(entry);
         return map;
@@ -121,7 +118,7 @@ public final class ComplexKey {
         boolean deeper = keyContext ? (nextIndent > indent && nextFirst != ':') : nextIndent > indent;
         if (!deeper) return new ScalarNode(null);
 
-        return nextFirst == '-'
+        return cursor.sequenceDash()
                 ? session.list().parse(nextIndent, nested)
                 : session.map().parse(nextIndent, nested);
     }

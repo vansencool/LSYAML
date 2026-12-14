@@ -10,6 +10,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 
 /**
  * Resolution between config fields and their YAML key names.
@@ -161,5 +162,13 @@ public final class FieldKeys {
             return true;
         }
         return field.isSynthetic();
+    }
+
+    /**
+     * Returns whether a field of a root config class is left unbound.
+     */
+    public static boolean skipsStatic(@NotNull Field field) {
+        int modifiers = field.getModifiers();
+        return !Modifier.isStatic(modifiers) || Modifier.isFinal(modifiers) || Modifier.isTransient(modifiers) || shouldIgnore(field);
     }
 }

@@ -3,6 +3,7 @@ package net.vansencool.lsyaml.node;
 import net.vansencool.lsyaml.LSYAML;
 import net.vansencool.lsyaml.metadata.NodeMetadata;
 import net.vansencool.lsyaml.node.type.NodeType;
+import net.vansencool.lsyaml.writer.WriteOptions;
 import net.vansencool.lsyaml.writer.YamlWriter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -152,36 +153,13 @@ public interface YamlNode {
     @NotNull YamlNode copy();
 
     /**
-     * Converts this node to a YAML string using the node's own built-in serialization.
-     * <p>
-     * This is a convenience method intended for quick serialization and debugging. It always
-     * uses a fixed 2-space indent and always preserves comments, empty lines, and quote styles.
-     * None of these behaviours are configurable here.
-     * </p>
-     * <p>
-     * If you need to control indentation size or toggle comment/empty-line/quote-style
-     * preservation, use {@link LSYAML#write(YamlNode)} or obtain a
-     * configurable {@link YamlWriter} via
-     * {@link LSYAML#writer()} instead.
-     * </p>
+     * Returns the YAML text of this node with {@link WriteOptions#defaults()}, the same as {@link LSYAML#write(YamlNode)}.
      *
-     * @return YAML string with 2-space indentation and all preservation options enabled
+     * @return the YAML string
      */
-    @NotNull String toYaml();
-
-    /**
-     * Converts this node to a YAML string with the specified indentation level.
-     * <p>
-     * This is the low-level method underlying {@link #toYaml()}. It is called recursively
-     * as the node tree is traversed; {@code currentLevel} tracks nesting depth so that
-     * each level can be indented correctly.
-     * </p>
-     *
-     * @param indent       the number of spaces per indentation level
-     * @param currentLevel the current nesting depth (0 for the root node)
-     * @return YAML string
-     */
-    @NotNull String toYaml(int indent, int currentLevel);
+    default @NotNull String toYaml() {
+        return YamlWriter.write(this, WriteOptions.defaults());
+    }
 
     /**
      * Returns true if this node is a map.

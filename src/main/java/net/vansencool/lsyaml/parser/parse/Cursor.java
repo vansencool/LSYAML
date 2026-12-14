@@ -1,7 +1,9 @@
 package net.vansencool.lsyaml.parser.parse;
 
+import net.vansencool.lsyaml.node.YamlNode;
 import net.vansencool.lsyaml.parser.source.LineIndex;
 import net.vansencool.lsyaml.parser.source.Source;
+import net.vansencool.lsyaml.parser.text.PlainText;
 import net.vansencool.lsyaml.parser.text.Scan;
 import net.vansencool.lsyaml.parser.text.Slice;
 import org.jetbrains.annotations.NotNull;
@@ -112,6 +114,26 @@ public final class Cursor {
      */
     public int contentStart() {
         return lines.contentStart(line);
+    }
+
+    /**
+     * Returns whether the current line starts with a sequence entry dash.
+     */
+    public boolean sequenceDash() {
+        Slice content = trimmedContent();
+        return PlainText.sequenceDash(content.array(), content.start(), content.end());
+    }
+
+    /**
+     * Sets the line and column of a positionless node from a source offset.
+     */
+    public void place(@NotNull YamlNode node, int offset) {
+        if (node.getMetadata().getLine() >= 0) {
+            return;
+        }
+        int at = lines.lineOf(offset);
+        node.getMetadata().setLine(at + 1);
+        node.getMetadata().setColumn(offset - lines.start(at) + 1);
     }
 
     /**

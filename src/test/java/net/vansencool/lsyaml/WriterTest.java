@@ -2,6 +2,7 @@ package net.vansencool.lsyaml;
 
 import net.vansencool.lsyaml.node.ListNode;
 import net.vansencool.lsyaml.node.MapNode;
+import net.vansencool.lsyaml.writer.WriteOptions;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,9 +106,7 @@ class WriterTest {
                         .put("level2", "value"))
                 .build();
 
-        String yaml = LSYAML.writer()
-                .indentSize(4)
-                .write(map);
+        String yaml = LSYAML.write(map, WriteOptions.builder().indent(4).build());
 
         assertTrue(yaml.contains("    level2: value"));
     }
@@ -119,9 +118,7 @@ class WriterTest {
                 .put("key", "value")
                 .build();
 
-        String yaml = LSYAML.writer()
-                .preserveComments(false)
-                .write(map);
+        String yaml = LSYAML.write(map, WriteOptions.builder().comments(false).build());
 
         assertFalse(yaml.contains("#"));
     }

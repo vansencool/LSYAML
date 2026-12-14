@@ -157,7 +157,8 @@ public final class ParseSession {
     public @NotNull YamlNode flow(@NotNull Slice value, char open) {
         char close = open == '{' ? '}' : ']';
         MultiLineFlow.Result collected = MultiLineFlow.collect(cursor, value, open, close);
-        YamlNode node = open == '{' ? Flow.map(collected.content()) : Flow.list(collected.content());
+        Origins origins = new Origins(cursor, collected.origins());
+        YamlNode node = open == '{' ? Flow.map(collected.content(), origins) : Flow.list(collected.content(), origins);
         if (collected.multiLine()) {
             if (node instanceof MapNode m) {
                 m.setMultiLineFlow(true);

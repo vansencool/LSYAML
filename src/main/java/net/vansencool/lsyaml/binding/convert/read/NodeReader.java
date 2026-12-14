@@ -166,6 +166,7 @@ public final class NodeReader {
     /**
      * Logs a warning describing a type conversion failure.
      */
+    @SuppressWarnings("DataFlowIssue")
     private static void warnConversion(@NotNull YamlNode node, @Nullable String keyName, @NotNull String expectedType, @NotNull String message, @Nullable String[] lines) {
         int nodeLine = node.getMetadata().getLine();
         if (lines == null || nodeLine < 1 || nodeLine > lines.length) {

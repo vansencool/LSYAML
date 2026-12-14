@@ -21,16 +21,16 @@ public final class Flow {
     /**
      * Returns a flow map parsed from a brace-delimited string.
      */
-    public static @NotNull MapNode map(@NotNull Slice str) {
+    public static @NotNull MapNode map(@NotNull Slice str, @NotNull Origins origins) {
         MapNode map = new MapNode(CollectionStyle.FLOW);
-        mapContent(map, strip(str, '{', '}'));
+        mapContent(map, strip(str, '{', '}'), origins);
         return map;
     }
 
     /**
      * Returns a flow list parsed from a bracket-delimited string.
      */
-    public static @NotNull ListNode list(@NotNull Slice str) {
+    public static @NotNull ListNode list(@NotNull Slice str, @NotNull Origins origins) {
         ListNode list = new ListNode(CollectionStyle.FLOW);
         Slice content = strip(str, '[', ']');
         int start = content.start();
@@ -52,32 +52,34 @@ public final class Flow {
                 } else if (c == '}' || c == ']') {
                     depth--;
                 } else if (c == ',' && depth == 0) {
-                    addItem(list, Slice.of(chars, itemStart, i).trim());
+                    addItem(list, Slice.of(chars, itemStart, i).trim(), origins);
                     itemStart = i + 1;
                 }
             }
         }
-        addItem(list, Slice.of(chars, itemStart, end).trim());
+        addItem(list, Slice.of(chars, itemStart, end).trim(), origins);
         return list;
     }
 
     /**
      * Returns the node for a single flow value, recursing into nested flow collections.
      */
-    public static @NotNull YamlNode value(@NotNull Slice value) {
+    public static @NotNull YamlNode value(@NotNull Slice value, @NotNull Origins origins) {
         Slice v = value.trim();
-        if (v.startsWith('{')) return map(v);
-        if (v.startsWith('[')) return list(v);
-        return Scalars.of(v);
+        if (v.isEmpty()) return Scalars.of(v);
+        int offset = v.start();
+        YamlNode node = v.startsWith('{') ? map(v, origins) : v.startsWith('[') ? list(v, origins) : Scalars.of(v);
+        origins.place(node, offset);
+        return node;
     }
 
-    private static void addItem(@NotNull ListNode list, @NotNull Slice item) {
+    private static void addItem(@NotNull ListNode list, @NotNull Slice item, @NotNull Origins origins) {
         if (!item.isEmpty()) {
-            list.addEntry(new ListNode.ListEntry(value(item)));
+            list.addEntry(new ListNode.ListEntry(value(item, origins)));
         }
     }
 
-    private static void mapContent(@NotNull MapNode map, @NotNull Slice content) {
+    private static void mapContent(@NotNull MapNode map, @NotNull Slice content, @NotNull Origins origins) {
         if (content.isEmpty()) return;
         int start = content.start();
         int end = content.end();
@@ -98,15 +100,15 @@ public final class Flow {
                 } else if (c == '}' || c == ']') {
                     depth--;
                 } else if (c == ',' && depth == 0) {
-                    putPair(map, Slice.of(chars, pairStart, i).trim());
+                    putPair(map, Slice.of(chars, pairStart, i).trim(), origins);
                     pairStart = i + 1;
                 }
             }
         }
-        putPair(map, Slice.of(chars, pairStart, end).trim());
+        putPair(map, Slice.of(chars, pairStart, end).trim(), origins);
     }
 
-    private static void putPair(@NotNull MapNode map, @NotNull Slice pair) {
+    private static void putPair(@NotNull MapNode map, @NotNull Slice pair, @NotNull Origins origins) {
         if (pair.isEmpty()) return;
         int colonIdx = Scan.unquotedColon(pair.array(), pair.start(), pair.end());
         if (colonIdx <= 0) return;
@@ -114,7 +116,7 @@ public final class Flow {
         int base = pair.start();
         Slice valuePart = Slice.of(chars, base + colonIdx + 1, pair.end()).trim();
         Slice keyPart = pair.sub(0, colonIdx).trim();
-        map.putEntry(new MapNode.MapEntry(unquoteKey(keyPart), value(valuePart), keyStyle(keyPart)));
+        map.putEntry(new MapNode.MapEntry(unquoteKey(keyPart), value(valuePart, origins), keyStyle(keyPart)));
     }
 
     private static @NotNull Slice strip(@NotNull Slice str, char open, char close) {

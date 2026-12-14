@@ -15,6 +15,7 @@ public final class LineIndex {
     private int[] indent;
     private char[] firstChar;
     private int count;
+    private int lastLine;
 
     public LineIndex(@NotNull Source source) {
         this.source = source;
@@ -78,6 +79,30 @@ public final class LineIndex {
      */
     public int count() {
         return count;
+    }
+
+    /**
+     * Returns the zero based line containing an offset.
+     */
+    public int lineOf(int offset) {
+        for (int candidate = lastLine; candidate < count && candidate <= lastLine + 1; candidate++) {
+            if (start[candidate] <= offset && (candidate + 1 == count || offset < start[candidate + 1])) {
+                lastLine = candidate;
+                return candidate;
+            }
+        }
+        int low = 0;
+        int high = count - 1;
+        while (low < high) {
+            int mid = (low + high + 1) >>> 1;
+            if (start[mid] <= offset) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        lastLine = low;
+        return low;
     }
 
     /**

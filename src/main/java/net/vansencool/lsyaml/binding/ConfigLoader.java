@@ -5,6 +5,8 @@ import net.vansencool.lsyaml.binding.adapter.AdapterRegistry;
 import net.vansencool.lsyaml.binding.convert.read.NodeReader;
 import net.vansencool.lsyaml.binding.convert.write.NodeWriter;
 import net.vansencool.lsyaml.binding.key.FieldKeys;
+import net.vansencool.lsyaml.binding.merge.Merger;
+import net.vansencool.lsyaml.binding.merge.Shapes;
 import net.vansencool.lsyaml.binding.type.TypeKinds;
 import net.vansencool.lsyaml.binding.watcher.ConfigWatcher;
 import net.vansencool.lsyaml.binding.watcher.WatcherOptions;
@@ -235,15 +237,22 @@ public final class ConfigLoader {
      * @throws IllegalArgumentException if the class is not annotated with @ConfigFile
      */
     public static void load(@NotNull Class<?> cls) {
-        ConfigFile fileAnn = cls.getAnnotation(ConfigFile.class);
-        if (fileAnn == null) {
+        Path file = resolvePath(cls);
+        if (file == null) {
             throw new IllegalArgumentException("Class " + cls.getName() + " is not annotated with @ConfigFile");
         }
+        load(cls, file);
+    }
 
+    /**
+     * Loads a configuration class from the given file.
+     *
+     * @param cls  the config class
+     * @param file the config file path
+     */
+    public static void load(@NotNull Class<?> cls, @NotNull Path file) {
         registerLatestConfigFromAnnotation(cls);
         saveDefaults(cls);
-
-        Path file = Path.of(fileAnn.value());
         configPaths.put(cls, file);
 
         if (!Files.exists(file)) {
@@ -293,13 +302,9 @@ public final class ConfigLoader {
      * @param cls the config class to save
      */
     public static void save(@NotNull Class<?> cls) {
-        Path file = configPaths.get(cls);
+        Path file = resolvePath(cls);
         if (file == null) {
-            ConfigFile fileAnn = cls.getAnnotation(ConfigFile.class);
-            if (fileAnn == null) {
-                throw new IllegalArgumentException("Class " + cls.getName() + " is not annotated with @ConfigFile");
-            }
-            file = Path.of(fileAnn.value());
+            throw new IllegalArgumentException("Class " + cls.getName() + " is not annotated with @ConfigFile");
         }
 
         MapNode node = buildFromFields(cls);
@@ -329,6 +334,21 @@ public final class ConfigLoader {
     }
 
     /**
+     * Returns the registered file path of a config class, else its {@link ConfigFile} path.
+     *
+     * @param cls the config class
+     * @return the config file path, or null if neither exists
+     */
+    public static @Nullable Path resolvePath(@NotNull Class<?> cls) {
+        Path registered = configPaths.get(cls);
+        if (registered != null) {
+            return registered;
+        }
+        ConfigFile fileAnn = cls.getAnnotation(ConfigFile.class);
+        return fileAnn != null ? Path.of(fileAnn.value()) : null;
+    }
+
+    /**
      * Checks if a config class has been loaded.
      *
      * @param cls the config class
@@ -345,13 +365,13 @@ public final class ConfigLoader {
      * @param cls the config class to unload
      */
     public static void unload(@NotNull Class<?> cls) {
+        if (autoWatchingEnabled) {
+            ConfigWatcher.unwatch(cls);
+        }
         loadedClasses.remove(cls);
         loadedNodes.remove(cls);
         defaultValues.remove(cls);
         configPaths.remove(cls);
-        if (autoWatchingEnabled) {
-            ConfigWatcher.unwatch(cls);
-        }
     }
 
     /**
@@ -388,7 +408,7 @@ public final class ConfigLoader {
                 if (Modifier.isStatic(field.getModifiers())) {
                     field.set(null, value);
                 }
-            } catch (IllegalAccessException e) {
+            } catch (IllegalAccessException ignored) {
             }
         }
 
@@ -407,7 +427,7 @@ public final class ConfigLoader {
             try {
                 Object value = field.get(null);
                 defaults.put(field, cloneValue(value));
-            } catch (IllegalAccessException e) {
+            } catch (IllegalAccessException ignored) {
             }
         }
 
@@ -476,7 +496,7 @@ public final class ConfigLoader {
                 pendingAfter = after;
 
                 builder.put(key, node);
-            } catch (IllegalAccessException e) {
+            } catch (IllegalAccessException ignored) {
             }
         }
 
@@ -484,16 +504,8 @@ public final class ConfigLoader {
     }
 
     private static void apply(@NotNull Class<?> cls) {
-        Path file = configPaths.get(cls);
-        if (file == null) {
-            ConfigFile fileAnn = cls.getAnnotation(ConfigFile.class);
-            if (fileAnn == null) {
-                return;
-            }
-            file = Path.of(fileAnn.value());
-        }
-
-        if (!Files.exists(file)) {
+        Path file = resolvePath(cls);
+        if (file == null || !Files.exists(file)) {
             return;
         }
 
@@ -529,18 +541,14 @@ public final class ConfigLoader {
 
         mapNode = normalizeKeys(mapNode, cls);
 
-        MapNode latestSource = resolveLatestSource(cls);
-        boolean needsWrite = needsMerge(mapNode, latestSource);
-        if (needsWrite) LSYAMLLogger.info("Config file needs merging with the latest config: " + file.getFileName());
-        MapNode merged = mergeNodes(mapNode, latestSource);
-
-        if (needsWrite) {
-            LSYAML.writeToFile(merged, file);
-            LSYAMLLogger.info("Merged new keys into config: " + file.getFileName());
+        Merger.Result merged = Merger.merge(mapNode, resolveLatestSource(cls), Shapes.of(cls));
+        if (merged.changed()) {
+            LSYAML.writeToFile(merged.node(), file);
+            LSYAMLLogger.info("Merged the latest config into: " + file.getFileName());
         }
 
-        loadedNodes.put(cls, merged);
-        applyNode(cls, merged, content);
+        loadedNodes.put(cls, merged.node());
+        applyNode(cls, merged.node(), content);
     }
 
     private static void registerLatestConfigFromAnnotation(@NotNull Class<?> cls) {
@@ -569,52 +577,6 @@ public final class ConfigLoader {
             if (node instanceof MapNode mapNode) return mapNode;
         }
         return buildFromDefaults(cls);
-    }
-
-    /**
-     * Merges a user's on-disk config with the latest (default) config.
-     * The latest config acts as the authoritative template: only keys present in the latest config
-     * appear in the result. For each key in the latest config, if the user's config contains
-     * a value for the same key, the user's value is preserved; otherwise the latest config's
-     * default value is used. Keys present only in the user's config are dropped.
-     *
-     * <p>For nested maps the merge is recursive: sub-keys are matched the same way.</p>
-     *
-     * @param user   the user's parsed config
-     * @param latest the latest/default config template
-     * @return the merged config
-     */
-    private static @NotNull MapNode mergeNodes(@NotNull MapNode user, @NotNull MapNode latest) {
-        MapNode merged = new MapNode(user.getMetadata());
-        merged.setEmptyLinesBefore(user.getEmptyLinesBefore());
-        merged.setCommentsBefore(user.getCommentsBefore());
-        merged.setStyle(user.getStyle());
-
-        for (MapNode.MapEntry latestEntry : latest.entries()) {
-            String key = latestEntry.getKey();
-            MapNode.MapEntry userEntry = user.getEntry(key);
-
-            MapNode.MapEntry mergedEntry;
-            if (userEntry != null) {
-                YamlNode value = userEntry.getValue();
-                if (value instanceof MapNode userMap && latestEntry.getValue() instanceof MapNode latestMap) {
-                    value = mergeNodes(userMap, latestMap);
-                }
-                mergedEntry = new MapNode.MapEntry(key, value, userEntry.getKeyStyle());
-            } else {
-                mergedEntry = latestEntry.copy();
-            }
-
-            mergedEntry.setLeadingLines(new ArrayList<>(latestEntry.getLeadingLines()));
-            mergedEntry.setInlineComment(latestEntry.getInlineComment());
-
-            merged.putEntry(mergedEntry);
-        }
-
-        merged.setTrailingComments(latest.getTrailingComments());
-        merged.setTrailingEmptyLines(latest.getTrailingEmptyLines());
-
-        return merged;
     }
 
     private static @NotNull MapNode normalizeKeys(@NotNull MapNode map, @NotNull Class<?> cls) {
@@ -674,26 +636,6 @@ public final class ConfigLoader {
         return result;
     }
 
-    private static boolean needsMerge(@NotNull MapNode user, @NotNull MapNode latest) {
-        for (MapNode.MapEntry entry : latest.entries()) {
-            if (user.get(entry.getKey()) == null) {
-                return true;
-            }
-            YamlNode userVal = user.get(entry.getKey());
-            if (entry.getValue() instanceof MapNode latestMap && userVal instanceof MapNode userMap) {
-                if (needsMerge(userMap, latestMap)) {
-                    return true;
-                }
-            }
-        }
-        for (MapNode.MapEntry entry : user.entries()) {
-            if (latest.get(entry.getKey()) == null) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static void applyNode(@NotNull Class<?> cls, @NotNull MapNode node,
                                    @Nullable String rawYaml) {
         String[] lines = rawYaml != null ? rawYaml.split("\n", -1) : null;
@@ -720,19 +662,6 @@ public final class ConfigLoader {
     }
 
     private static boolean shouldSkipField(@NotNull Field field) {
-        int modifiers = field.getModifiers();
-        if (!Modifier.isStatic(modifiers)) {
-            return true;
-        }
-        if (Modifier.isFinal(modifiers)) {
-            return true;
-        }
-        if (Modifier.isTransient(modifiers)) {
-            return true;
-        }
-        if (field.isAnnotationPresent(Ignore.class)) {
-            return true;
-        }
-        return field.isSynthetic();
+        return FieldKeys.skipsStatic(field);
     }
 }

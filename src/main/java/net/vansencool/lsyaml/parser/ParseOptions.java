@@ -1,143 +1,138 @@
 package net.vansencool.lsyaml.parser;
 
+import net.vansencool.lsyaml.parser.validate.BlockValidator;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.function.Supplier;
+
 /**
- * Options for configuring YAML parsing behavior.
+ * Immutable settings of one YAML parse.
  */
 @SuppressWarnings("unused")
 public final class ParseOptions {
 
     /**
-     * The document size in characters from which validating alongside the parse pays for the thread handoff.
+     * Default document size in characters from which parallel validation starts.
      */
     public static final int DEFAULT_PARALLEL_THRESHOLD = 100 * 1024;
 
-    private final @Nullable YamlValidator validator;
-    private final @NotNull DuplicateKeyBehavior duplicateKeyBehavior;
+    private static final @NotNull ParseOptions DEFAULTS = new Builder().build();
+    private static final @NotNull ParseOptions LENIENT = new Builder().validation(Validation.NONE).build();
+
+    private final @NotNull Validation validation;
+    private final @Nullable Supplier<YamlValidator> custom;
+    private final @NotNull DuplicateKeys duplicateKeys;
+    private final boolean warnings;
     private final boolean parallelValidation;
     private final int parallelThreshold;
 
-    private ParseOptions(@Nullable YamlValidator validator, @NotNull DuplicateKeyBehavior duplicateKeyBehavior, boolean parallelValidation, int parallelThreshold) {
-        this.validator = validator;
-        this.duplicateKeyBehavior = duplicateKeyBehavior;
-        this.parallelValidation = parallelValidation;
-        this.parallelThreshold = parallelThreshold;
+    private ParseOptions(@NotNull Builder builder) {
+        this.validation = builder.validation;
+        this.custom = builder.custom;
+        this.duplicateKeys = builder.duplicateKeys;
+        this.warnings = builder.warnings;
+        this.parallelValidation = builder.parallelValidation;
+        this.parallelThreshold = builder.parallelThreshold;
     }
 
     /**
-     * Creates default parse options that validate with rich diagnostics.
-     * Each call returns a new independent instance.
-     *
-     * @return default options
+     * Returns options with standard validation where the last duplicate key wins.
      */
     public static @NotNull ParseOptions defaults() {
-        return new ParseOptions(StandardYamlValidator.newInstance(), DuplicateKeyBehavior.SILENT, false, DEFAULT_PARALLEL_THRESHOLD);
+        return DEFAULTS;
     }
 
     /**
-     * Creates lenient parse options that skip validation.
-     * Each call returns a new independent instance.
-     *
-     * @return lenient options
+     * Returns options without validation, which still throw for errors the parser detects and may return an inaccurate result without notice for invalid YAML it does not detect.
      */
     public static @NotNull ParseOptions lenient() {
-        return new ParseOptions(null, DuplicateKeyBehavior.SILENT, false, DEFAULT_PARALLEL_THRESHOLD);
+        return LENIENT;
     }
 
     /**
-     * Creates strict parse options validated by the given validator.
-     * Each call returns a new independent instance.
-     *
-     * @param validator the validator to run against the document
-     * @return strict options
-     */
-    public static @NotNull ParseOptions strict(@NotNull YamlValidator validator) {
-        return new ParseOptions(validator, DuplicateKeyBehavior.SILENT, false, DEFAULT_PARALLEL_THRESHOLD);
-    }
-
-    /**
-     * Creates a new builder for customizing options.
-     *
-     * @return new builder
+     * Returns a builder starting from {@link #defaults()}.
      */
     public static @NotNull Builder builder() {
         return new Builder();
     }
 
     /**
-     * Returns whether validation runs alongside the parse for documents that reach the parallel threshold.
-     *
-     * @return true if parallel validation is enabled
+     * Returns a builder starting from these options.
      */
-    public boolean isParallelValidation() {
+    public @NotNull Builder toBuilder() {
+        Builder builder = new Builder();
+        builder.validation = validation;
+        builder.custom = custom;
+        builder.duplicateKeys = duplicateKeys;
+        builder.warnings = warnings;
+        builder.parallelValidation = parallelValidation;
+        builder.parallelThreshold = parallelThreshold;
+        return builder;
+    }
+
+    /**
+     * Returns the validation level.
+     */
+    public @NotNull Validation validation() {
+        return validation;
+    }
+
+    /**
+     * Returns the duplicate key handling.
+     */
+    public @NotNull DuplicateKeys duplicateKeys() {
+        return duplicateKeys;
+    }
+
+    /**
+     * Returns whether duplicate anchors and YAML 1.1 scalar forms are reported as warnings.
+     */
+    public boolean warnings() {
+        return warnings;
+    }
+
+    /**
+     * Returns whether validation runs on a second thread for documents past the threshold.
+     */
+    public boolean parallelValidation() {
         return parallelValidation;
     }
 
     /**
-     * Returns the document size in characters from which validation runs alongside the parse.
-     *
-     * @return the threshold in characters
+     * Returns the document size in characters from which parallel validation starts.
      */
-    public int getParallelThreshold() {
+    public int parallelThreshold() {
         return parallelThreshold;
     }
 
     /**
-     * Returns the validator to run, or null when parsing is lenient.
-     *
-     * @return the validator, or null
+     * Returns whether a validator runs.
      */
-    public @Nullable YamlValidator getValidator() {
-        return validator;
+    public boolean validates() {
+        return validation != Validation.NONE;
     }
 
     /**
-     * @return true if a validator is configured
+     * Returns a fresh validator for one parse, or null without validation.
      */
-    public boolean isStrict() {
-        return validator != null;
+    public @Nullable YamlValidator validator() {
+        return switch (validation) {
+            case NONE -> null;
+            case STANDARD -> BlockValidator.create(duplicateKeys == DuplicateKeys.ERROR, warnings);
+            case CUSTOM -> custom.get();
+        };
     }
 
     /**
-     * Returns the behavior to apply when a duplicate key is encountered during parsing.
-     *
-     * @return the duplicate key behavior
-     */
-    public @NotNull DuplicateKeyBehavior getDuplicateKeyBehavior() {
-        return duplicateKeyBehavior;
-    }
-
-    /**
-     * Determines how the parser reacts when it encounters a key that has already been
-     * defined in the same mapping.
-     */
-    public enum DuplicateKeyBehavior {
-        /**
-         * Log a warning and override the previous value with the new one.
-         */
-        WARN_AND_OVERRIDE,
-        /**
-         * Log a warning and keep the first value, ignoring subsequent duplicates.
-         */
-        WARN_AND_KEEP,
-        /**
-         * Silently override the previous value (default behaviour).
-         */
-        SILENT,
-        /**
-         * Silently keep the first value, ignoring subsequent duplicates.
-         */
-        SILENT_AND_KEEP
-    }
-
-    /**
-     * Builder for {@link ParseOptions}.
+     * Builder of parse options.
      */
     public static final class Builder {
-        private @Nullable YamlValidator validator = RichYamlValidator.newInstance();
-        private @NotNull DuplicateKeyBehavior duplicateKeyBehavior = DuplicateKeyBehavior.SILENT;
+
+        private @NotNull Validation validation = Validation.STANDARD;
+        private @Nullable Supplier<YamlValidator> custom;
+        private @NotNull DuplicateKeys duplicateKeys = DuplicateKeys.LAST;
+        private boolean warnings;
         private boolean parallelValidation;
         private int parallelThreshold = DEFAULT_PARALLEL_THRESHOLD;
 
@@ -145,67 +140,74 @@ public final class ParseOptions {
         }
 
         /**
-         * Enables rich validation or disables validation entirely.
-         *
-         * @param strict true to validate with rich diagnostics, false to skip validation
-         * @return this builder
+         * Sets the validation level.
          */
-        public @NotNull Builder strict(boolean strict) {
-            this.validator = strict ? RichYamlValidator.newInstance() : null;
+        public @NotNull Builder validation(@NotNull Validation value) {
+            if (value == Validation.CUSTOM) {
+                throw new IllegalArgumentException("Pass a validator supplier with validator(Supplier) for custom validation");
+            }
+            this.validation = value;
+            this.custom = null;
             return this;
         }
 
         /**
-         * Sets the validator to run, or null to skip validation.
-         *
-         * @param validator the validator, or null
-         * @return this builder
+         * Sets a supplier of a fresh custom validator per parse.
          */
-        public @NotNull Builder validator(@Nullable YamlValidator validator) {
-            this.validator = validator;
+        public @NotNull Builder validator(@NotNull Supplier<YamlValidator> value) {
+            this.validation = Validation.CUSTOM;
+            this.custom = value;
             return this;
         }
 
         /**
-         * Sets the behavior to apply when a duplicate key is encountered.
-         *
-         * @param behavior the duplicate key behavior
-         * @return this builder
+         * Sets the duplicate key handling.
          */
-        public @NotNull Builder duplicateKeyBehavior(@NotNull DuplicateKeyBehavior behavior) {
-            this.duplicateKeyBehavior = behavior;
+        public @NotNull Builder duplicateKeys(@NotNull DuplicateKeys value) {
+            this.duplicateKeys = value;
             return this;
         }
 
         /**
-         * Runs validation alongside the parse for documents that reach the parallel threshold.
-         *
-         * @param parallelValidation true to validate on another thread
-         * @return this builder
+         * Sets whether duplicate anchors and YAML 1.1 scalar forms are reported as warnings, which only {@code parseDetailed} returns.
          */
-        public @NotNull Builder parallelValidation(boolean parallelValidation) {
-            this.parallelValidation = parallelValidation;
+        public @NotNull Builder warnings(boolean value) {
+            this.warnings = value;
             return this;
         }
 
         /**
-         * Sets the document size in characters from which validation runs alongside the parse.
-         *
-         * @param parallelThreshold the threshold in characters
-         * @return this builder
+         * Sets whether validation runs on a second thread for documents past the threshold.
          */
-        public @NotNull Builder parallelThreshold(int parallelThreshold) {
-            this.parallelThreshold = parallelThreshold;
+        public @NotNull Builder parallelValidation(boolean value) {
+            this.parallelValidation = value;
             return this;
         }
 
         /**
-         * Builds the options.
-         *
-         * @return the options
+         * Sets the document size in characters from which parallel validation starts.
+         */
+        public @NotNull Builder parallelThreshold(int value) {
+            if (value < 0) {
+                throw new IllegalArgumentException("Parallel threshold is negative: " + value);
+            }
+            this.parallelThreshold = value;
+            return this;
+        }
+
+        /**
+         * Returns the options.
          */
         public @NotNull ParseOptions build() {
-            return new ParseOptions(validator, duplicateKeyBehavior, parallelValidation, parallelThreshold);
+            if (validation != Validation.STANDARD) {
+                if (duplicateKeys == DuplicateKeys.ERROR) {
+                    throw new IllegalStateException("DuplicateKeys.ERROR needs STANDARD validation, found " + validation);
+                }
+                if (warnings) {
+                    throw new IllegalStateException("Warnings need STANDARD validation, found " + validation);
+                }
+            }
+            return new ParseOptions(this);
         }
     }
 }

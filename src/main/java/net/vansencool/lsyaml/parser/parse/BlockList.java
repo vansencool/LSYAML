@@ -4,6 +4,7 @@ import net.vansencool.lsyaml.node.AdjacentLine;
 import net.vansencool.lsyaml.node.ListNode;
 import net.vansencool.lsyaml.node.ScalarNode;
 import net.vansencool.lsyaml.node.YamlNode;
+import net.vansencool.lsyaml.parser.text.PlainText;
 import net.vansencool.lsyaml.parser.text.Scan;
 import net.vansencool.lsyaml.parser.text.Slice;
 import org.jetbrains.annotations.NotNull;
@@ -66,15 +67,22 @@ public final class BlockList {
             entry.setLeadingLines(pending);
             pending = new ArrayList<>();
 
+            int contentStart = lineContent.start();
             Slice valueSlice = valueAfterDash(lineContent);
-            int hash = Scan.inlineHash(valueSlice.array(), valueSlice.start(), valueSlice.end());
-            if (hash >= 0) {
-                entry.setInlineComment(valueSlice.copy().sub(hash + 1).toString());
-                valueSlice.sub(0, hash - 1).trim();
+            int valueColumn = indent + valueSlice.start() - contentStart;
+            if (!valueSlice.isEmpty() && valueSlice.charAt(0) == '#') {
+                entry.setInlineComment(valueSlice.copy().sub(1).toString());
+                valueSlice = Slice.empty();
+            } else {
+                int hash = Scan.inlineHash(valueSlice.array(), valueSlice.start(), valueSlice.end());
+                if (hash >= 0) {
+                    entry.setInlineComment(valueSlice.copy().sub(hash + 1).toString());
+                    valueSlice.sub(0, hash - 1).trim();
+                }
             }
 
             cursor.advance();
-            for (int i = 0, n = fillEntry(entry, valueSlice, indent); i < n; i++) {
+            for (int i = 0, n = fillEntry(entry, valueSlice, indent, valueColumn); i < n; i++) {
                 pending.add(AdjacentLine.blank());
             }
 
@@ -86,7 +94,7 @@ public final class BlockList {
         return list;
     }
 
-    private int fillEntry(@NotNull ListNode.ListEntry entry, @NotNull Slice valueStr, int indent) {
+    private int fillEntry(@NotNull ListNode.ListEntry entry, @NotNull Slice valueStr, int indent, int valueColumn) {
         Cursor cursor = session.cursor();
         if (valueStr.isEmpty()) {
             List<AdjacentLine> nested = session.skipBlanksAndComments();
@@ -97,7 +105,7 @@ public final class BlockList {
             int nextIndent = cursor.indent();
             char nextFirst = cursor.firstChar();
             if (nextIndent > indent && nextFirst != 0) {
-                YamlNode value = nextFirst == '-'
+                YamlNode value = cursor.sequenceDash()
                         ? parse(nextIndent, nested)
                         : session.map().parse(nextIndent, nested);
                 entry.setValue(value);
@@ -114,13 +122,16 @@ public final class BlockList {
 
         char first = valueStr.charAt(0);
         if (first == '{' || first == '[') {
-            entry.setValue(Flow.value(valueStr));
+            entry.setValue(Flow.value(valueStr, new Origins(cursor, null)));
+        } else if (PlainText.sequenceDash(valueStr.array(), valueStr.start(), valueStr.end())) {
+            entry.setValue(session.reparseInline(valueColumn, valueStr, '-'));
         } else if (Scan.hasUnquotedColon(valueStr)) {
-            entry.setValue(session.reparseInline(indent + 2, valueStr, '?'));
-        } else if (first == '-') {
-            entry.setValue(session.reparseInline(indent + 2, valueStr, '-'));
+            entry.setValue(session.reparseInline(valueColumn, valueStr, '?'));
         } else {
             entry.setValue(session.values().parse(valueStr, indent));
+            if (entry.getInlineComment() == null) {
+                Continuation.extend(cursor, entry.getValue(), first, indent);
+            }
         }
         return 0;
     }

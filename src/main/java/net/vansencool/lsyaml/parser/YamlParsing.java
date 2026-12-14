@@ -5,8 +5,11 @@ import net.vansencool.lsyaml.diagnostic.Severity;
 import net.vansencool.lsyaml.exceptions.YamlParseException;
 import net.vansencool.lsyaml.node.AdjacentLine;
 import net.vansencool.lsyaml.node.MapNode;
+import net.vansencool.lsyaml.node.ScalarNode;
 import net.vansencool.lsyaml.node.YamlNode;
+import net.vansencool.lsyaml.parser.diagnostic.InvalidSyntaxDiagnostic;
 import net.vansencool.lsyaml.parser.parse.AnchorResolver;
+import net.vansencool.lsyaml.parser.parse.Anchors;
 import net.vansencool.lsyaml.parser.parse.Cursor;
 import net.vansencool.lsyaml.parser.parse.ParseSession;
 import net.vansencool.lsyaml.parser.source.LineIndex;
@@ -29,9 +32,15 @@ public final class YamlParsing {
      * Returns the root node parsed from YAML text with the given options.
      */
     public static @NotNull YamlNode parse(@NotNull String yaml, @NotNull ParseOptions options) {
-        if (options.isStrict()) {
+        if (options.validates()) {
             List<Diagnostic> issues = new ArrayList<>();
-            YamlNode node = parseInternal(yaml, options, issues);
+            YamlNode node;
+            try {
+                node = parseInternal(yaml, options, issues);
+            } catch (YamlParseException e) {
+                merge(issues, e.diagnostics());
+                throw new YamlParseException(issues);
+            }
             for (Diagnostic issue : issues) {
                 if (issue.severity() == Severity.ERROR) {
                     throw new YamlParseException(issues);
@@ -56,9 +65,9 @@ public final class YamlParsing {
 
         Source source = new Source(yaml);
         LineIndex lines = new LineIndex(source);
-        YamlValidator validator = options.getValidator();
-        if (issues != null && validator != null) {
-            if (options.isParallelValidation() && source.length() >= options.getParallelThreshold()) {
+        YamlValidator validator = issues != null ? options.validator() : null;
+        if (validator != null) {
+            if (options.parallelValidation() && source.length() >= options.parallelThreshold()) {
                 return parseValidatingInParallel(source, lines, options, validator, issues);
             }
             validator.validate(source, lines, null, issues);
@@ -81,6 +90,9 @@ public final class YamlParsing {
         if (result != null) {
             return result;
         }
+        if (parseFailure instanceof YamlParseException e) {
+            merge(found, e.diagnostics());
+        }
         if (!found.isEmpty()) {
             throw new YamlParseException(found);
         }
@@ -99,9 +111,25 @@ public final class YamlParsing {
             return empty;
         }
 
+        String anchor = Anchors.anchorOnly(cursor.trimmedContent());
+        if (anchor != null) {
+            cursor.advance();
+            List<AdjacentLine> more = session.skipBlanksAndComments();
+            if (!more.isEmpty()) {
+                pending = new ArrayList<>(pending);
+                pending.addAll(more);
+            }
+            if (!cursor.hasMore()) {
+                ScalarNode empty = new ScalarNode(null);
+                empty.getMetadata().setAnchor(anchor);
+                empty.setLeadingLines(pending);
+                return empty;
+            }
+        }
+
         char firstChar = cursor.firstChar();
         YamlNode result;
-        if (firstChar == '-') {
+        if (cursor.sequenceDash()) {
             result = session.list().parse(0, pending);
         } else if (firstChar == '{' || firstChar == '[') {
             result = session.flow(cursor.trimmedContent(), firstChar);
@@ -112,6 +140,12 @@ public final class YamlParsing {
         } else {
             result = session.map().parse(0, pending);
         }
+        requireEnd(cursor.line(), source, lines);
+
+        if (anchor != null) {
+            result.getMetadata().setAnchor(anchor);
+            session.markAnchor(result);
+        }
 
         List<YamlNode> anchored = session.anchored();
         List<MapNode.MapEntry> mergeEntries = session.mergeEntries();
@@ -119,6 +153,35 @@ public final class YamlParsing {
             AnchorResolver.resolve(anchored, mergeEntries);
         }
         return result;
+    }
+
+    /**
+     * Appends parser diagnostics to validator diagnostics, skipping any the validator already reported at the same line.
+     */
+    public static void merge(@NotNull List<Diagnostic> issues, @NotNull List<Diagnostic> found) {
+        for (Diagnostic diagnostic : found) {
+            boolean reported = false;
+            for (Diagnostic issue : issues) {
+                if (issue.line() == diagnostic.line() && issue.title().equals(diagnostic.title())) {
+                    reported = true;
+                    break;
+                }
+            }
+            if (!reported) {
+                issues.add(diagnostic);
+            }
+        }
+    }
+
+    private static void requireEnd(int from, @NotNull Source source, @NotNull LineIndex lines) {
+        for (int line = from; line < lines.count(); line++) {
+            char first = lines.firstChar(line);
+            if (first != 0 && first != '#') {
+                char[] chars = source.chars();
+                String text = new String(chars, lines.start(line), lines.end(line) - lines.start(line));
+                throw new YamlParseException(List.of(InvalidSyntaxDiagnostic.build(null, new String(chars), line + 1, text, lines.indent(line))));
+            }
+        }
     }
 
     private static boolean isBlank(@NotNull String yaml) {

@@ -8,6 +8,8 @@ import net.vansencool.lsyaml.node.type.ScalarTypes;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * Represents a scalar value in YAML (string, number, boolean, null).
  */
@@ -18,6 +20,7 @@ public class ScalarNode extends AbstractYamlNode {
     private @NotNull ScalarStyle style;
     private @Nullable String tag;
     private @Nullable ScalarType type;
+    private @Nullable List<String> lines;
 
     /**
      * Creates a new scalar node with null value and plain style.
@@ -108,6 +111,23 @@ public class ScalarNode extends AbstractYamlNode {
      */
     public void setValue(@Nullable Object value) {
         this.value = value;
+        this.type = null;
+        this.lines = null;
+    }
+
+    /**
+     * Returns the source lines of a multi line plain scalar, or null for a single line.
+     */
+    public @Nullable List<String> lines() {
+        return lines;
+    }
+
+    /**
+     * Sets the source lines of a multi line plain scalar and the value they fold to.
+     */
+    public void lines(@NotNull List<String> value) {
+        this.lines = List.copyOf(value);
+        this.value = PlainLines.fold(value);
         this.type = null;
     }
 
@@ -339,55 +359,9 @@ public class ScalarNode extends AbstractYamlNode {
     public @NotNull YamlNode copy() {
         ScalarNode copy = new ScalarNode(value, style, metadata.copy());
         copy.tag = this.tag;
+        copy.lines = this.lines;
         copyCommentsTo(copy);
         return copy;
-    }
-
-    @Override
-    public @NotNull String toYaml(int indent, int currentLevel) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(buildCommentPrefix(indent, currentLevel));
-
-        if (tag != null) {
-            sb.append(tag).append(" ");
-        }
-
-        if (metadata.hasAnchor()) {
-            sb.append("&").append(metadata.getAnchor()).append(" ");
-        }
-
-        if (metadata.isAlias()) {
-            sb.append("*").append(metadata.getAlias());
-        } else {
-            sb.append(formatValue());
-        }
-
-        sb.append(buildInlineComment());
-        return sb.toString();
-    }
-
-    private @NotNull String formatValue() {
-        if (value == null) {
-            return "null";
-        }
-
-        String strValue = value.toString();
-
-        return switch (style) {
-            case SINGLE_QUOTED -> "'" + strValue.replace("'", "''") + "'";
-            case DOUBLE_QUOTED -> "\"" + escapeDoubleQuoted(strValue) + "\"";
-            case LITERAL -> formatLiteralBlock(strValue);
-            case FOLDED -> formatFoldedBlock(strValue);
-            default -> strValue;
-        };
-    }
-
-    private @NotNull String escapeDoubleQuoted(@NotNull String str) {
-        return str.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t");
     }
 
     private static int parseInt(@NotNull String str) {
@@ -406,22 +380,6 @@ public class ScalarNode extends AbstractYamlNode {
             if (second == 'o' || second == 'O') return Long.parseLong(str.substring(2), 8);
         }
         return Long.parseLong(str);
-    }
-
-    private @NotNull String formatLiteralBlock(@NotNull String str) {
-        StringBuilder sb = new StringBuilder("|\n");
-        for (String line : str.split("\n", -1)) {
-            sb.append("  ").append(line).append("\n");
-        }
-        return sb.toString().stripTrailing();
-    }
-
-    private @NotNull String formatFoldedBlock(@NotNull String str) {
-        StringBuilder sb = new StringBuilder(">\n");
-        for (String line : str.split("\n", -1)) {
-            sb.append("  ").append(line).append("\n");
-        }
-        return sb.toString().stripTrailing();
     }
 
     @Override

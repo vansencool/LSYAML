@@ -21,6 +21,14 @@ public final class Values {
      */
     @NotNull
     public YamlNode parse(@NotNull Slice value, int indent) {
+        if (value.isEmpty()) return new ScalarNode(null);
+        int offset = value.start();
+        YamlNode node = node(value, indent);
+        session.cursor().place(node, offset);
+        return node;
+    }
+
+    private @NotNull YamlNode node(@NotNull Slice value, int indent) {
         Slice v = value;
         if (v.isEmpty()) return new ScalarNode(null);
 

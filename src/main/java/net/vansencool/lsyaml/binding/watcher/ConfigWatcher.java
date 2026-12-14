@@ -55,25 +55,21 @@ public final class ConfigWatcher {
     }
 
     /**
-     * Starts watching the config file for the given class with default {@link WatcherOptions}.
-     * The class must be annotated with {@link ConfigFile}.
-     * If the class is already being watched, its options are updated.
+     * Watches the config file of the given class with default {@link WatcherOptions}.
      *
      * @param cls the config class to watch
-     * @throws IllegalArgumentException if the class is not annotated with {@link ConfigFile}
+     * @throws IllegalArgumentException if the class has no path and no {@link ConfigFile}
      */
     public static void watch(@NotNull Class<?> cls) {
         watch(cls, WatcherOptions.defaults());
     }
 
     /**
-     * Starts watching the config file for the given class with the given options.
-     * The class must be annotated with {@link ConfigFile}.
-     * If the class is already being watched, its options are updated.
+     * Watches the config file of the given class with the given options.
      *
      * @param cls     the config class to watch
      * @param options the watcher options
-     * @throws IllegalArgumentException if the class is not annotated with {@link ConfigFile}
+     * @throws IllegalArgumentException if the class has no path and no {@link ConfigFile}
      */
     public static void watch(@NotNull Class<?> cls, @NotNull WatcherOptions options) {
         Path file = resolveFilePath(cls);
@@ -98,12 +94,12 @@ public final class ConfigWatcher {
      * @param cls the config class to stop watching
      */
     public static void unwatch(@NotNull Class<?> cls) {
-        ConfigFile fileAnn = cls.getAnnotation(ConfigFile.class);
-        if (fileAnn == null) {
+        Path configured = ConfigLoader.resolvePath(cls);
+        if (configured == null) {
             return;
         }
 
-        Path file = Path.of(fileAnn.value()).toAbsolutePath().normalize();
+        Path file = configured.toAbsolutePath().normalize();
         ConcurrentHashMap<Class<?>, WatcherOptions> watchers = fileToWatchers.get(file);
 
         if (watchers == null) {
@@ -147,11 +143,11 @@ public final class ConfigWatcher {
      * @return true if the class is registered with this watcher
      */
     public static boolean isWatching(@NotNull Class<?> cls) {
-        ConfigFile fileAnn = cls.getAnnotation(ConfigFile.class);
-        if (fileAnn == null) {
+        Path configured = ConfigLoader.resolvePath(cls);
+        if (configured == null) {
             return false;
         }
-        Path file = Path.of(fileAnn.value()).toAbsolutePath().normalize();
+        Path file = configured.toAbsolutePath().normalize();
         ConcurrentHashMap<Class<?>, WatcherOptions> watchers = fileToWatchers.get(file);
         return watchers != null && watchers.containsKey(cls);
     }
@@ -171,7 +167,7 @@ public final class ConfigWatcher {
         if (ws != null) {
             try {
                 ws.close();
-            } catch (IOException e) {
+            } catch (IOException ignored) {
             }
             watchService = null;
         }
@@ -373,10 +369,10 @@ public final class ConfigWatcher {
     }
 
     private static @NotNull Path resolveFilePath(@NotNull Class<?> cls) {
-        ConfigFile fileAnn = cls.getAnnotation(ConfigFile.class);
-        if (fileAnn == null) {
+        Path configured = ConfigLoader.resolvePath(cls);
+        if (configured == null) {
             throw new IllegalArgumentException("Class " + cls.getName() + " is not annotated with @ConfigFile");
         }
-        return Path.of(fileAnn.value()).toAbsolutePath().normalize();
+        return configured.toAbsolutePath().normalize();
     }
 }

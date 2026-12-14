@@ -12,6 +12,7 @@ import net.vansencool.lsyaml.node.YamlNode;
 import net.vansencool.lsyaml.parser.ParseOptions;
 import net.vansencool.lsyaml.parser.ParseResult;
 import net.vansencool.lsyaml.parser.YamlParsing;
+import net.vansencool.lsyaml.writer.WriteOptions;
 import net.vansencool.lsyaml.writer.YamlWriter;
 import org.jetbrains.annotations.NotNull;
 
@@ -54,14 +55,12 @@ import java.util.List;
  * <h2>Writing YAML</h2>
  * <pre>{@code
  * String yaml = LSYAML.write(node);
- * // or
+ * String indented = LSYAML.write(node, WriteOptions.builder().indent(4).build());
  * LSYAML.writeToFile(node, Path.of("config.yaml"));
  * }</pre>
  */
 @SuppressWarnings("unused")
 public final class LSYAML {
-
-    private static final YamlWriter DEFAULT_WRITER = new YamlWriter();
 
     private LSYAML() {
     }
@@ -140,6 +139,7 @@ public final class LSYAML {
             YamlNode node = YamlParsing.parseDetailed(yaml, options, issues);
             return issues.isEmpty() ? ParseResult.success(node) : ParseResult.withIssues(node, issues);
         } catch (YamlParseException e) {
+            YamlParsing.merge(issues, e.diagnostics());
             return ParseResult.failure(issues);
         }
     }
@@ -246,57 +246,53 @@ public final class LSYAML {
     }
 
     /**
-     * Serializes a YAML node to a string using the default {@link YamlWriter} settings.
-     * <p>
-     * The default settings are: 2-space indentation, and preservation of comments, empty
-     * lines, and quote styles all enabled. For output with different settings, obtain a
-     * configured writer via {@link #writer()} and call {@link YamlWriter#write(YamlNode)}
-     * directly:
-     * </p>
-     * <pre>{@code
-     * String yaml = LSYAML.writer()
-     *     .indentSize(4)
-     *     .preserveComments(false)
-     *     .write(node);
-     * }</pre>
-     * <p>
-     * Unlike {@link YamlNode#toYaml()}, which uses serialization
-     * logic embedded directly in each node class, this method delegates to a standalone
-     * {@link YamlWriter} whose behaviour can be fully configured.
-     * </p>
+     * Returns the YAML text of a node with {@link WriteOptions#defaults()}.
      *
      * @param node the node to serialize
      * @return the YAML string
      */
     public static @NotNull String write(@NotNull YamlNode node) {
-        return DEFAULT_WRITER.write(node);
+        return YamlWriter.write(node, WriteOptions.defaults());
     }
 
     /**
-     * Writes a YAML node to a file.
+     * Returns the YAML text of a node with the given options.
+     *
+     * @param node    the node to serialize
+     * @param options the output settings
+     * @return the YAML string
+     */
+    public static @NotNull String write(@NotNull YamlNode node, @NotNull WriteOptions options) {
+        return YamlWriter.write(node, options);
+    }
+
+    /**
+     * Writes a YAML node to a file with {@link WriteOptions#defaults()}.
      *
      * @param node the node to write
      * @param path the path to write to
      */
     public static void writeToFile(@NotNull YamlNode node, @NotNull Path path) {
+        writeToFile(node, path, WriteOptions.defaults());
+    }
+
+    /**
+     * Writes a YAML node to a file with the given options.
+     *
+     * @param node    the node to write
+     * @param path    the path to write to
+     * @param options the output settings
+     */
+    public static void writeToFile(@NotNull YamlNode node, @NotNull Path path, @NotNull WriteOptions options) {
         try {
             Path parent = path.getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            Files.writeString(path, write(node), StandardCharsets.UTF_8);
+            Files.writeString(path, write(node, options), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write file: " + path, e);
         }
-    }
-
-    /**
-     * Creates a new YAML writer with custom options.
-     *
-     * @return a new YamlWriter
-     */
-    public static @NotNull YamlWriter writer() {
-        return new YamlWriter();
     }
 
     /**

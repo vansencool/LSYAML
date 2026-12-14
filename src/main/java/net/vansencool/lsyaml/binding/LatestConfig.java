@@ -14,8 +14,10 @@ import java.lang.annotation.Target;
  * <p>The latest config's <b>comments and spacing</b> always take priority so that
  * documentation stays up-to-date, while the user's <b>values</b> are always preserved.</p>
  *
- * <p>Keys that exist in the user's file but are absent from the latest config are kept
- * as-is.</p>
+ * <p>What happens to the remaining keys depends on the field type. Under a config class, keys the
+ * class does not declare are removed and logged. A {@code Map} field keeps every entry in the user's
+ * file, gains the latest config's entries only when the map is missing, and has each entry filled
+ * with missing options from its value type's defaults. Change either rule with {@link Merge}.</p>
  *
  * <p><b>Example:</b></p>
  * <pre>{@code

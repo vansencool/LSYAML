@@ -71,4 +71,13 @@ public interface ConfigAdapter<T> {
      * @return the node representation
      */
     @NotNull YamlNode toNode(@NotNull T value);
+
+    /**
+     * Returns a value holding the default of every option, used to fill options missing from map entries.
+     *
+     * @return the template value, or null to leave map entries unfilled
+     */
+    default @Nullable T template() {
+        return null;
+    }
 }

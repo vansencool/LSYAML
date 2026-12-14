@@ -2,7 +2,6 @@ package net.vansencool.lsyaml.parser.parse;
 
 import net.vansencool.lsyaml.metadata.ScalarStyle;
 import net.vansencool.lsyaml.node.ScalarNode;
-import net.vansencool.lsyaml.parser.source.Source;
 import net.vansencool.lsyaml.parser.text.Slice;
 import org.jetbrains.annotations.NotNull;
 

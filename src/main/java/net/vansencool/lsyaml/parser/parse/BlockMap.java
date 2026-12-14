@@ -1,6 +1,5 @@
 package net.vansencool.lsyaml.parser.parse;
 
-import net.vansencool.lsyaml.exceptions.YamlParseException;
 import net.vansencool.lsyaml.logger.LSYAMLLogger;
 import net.vansencool.lsyaml.node.AdjacentLine;
 import net.vansencool.lsyaml.node.MapNode;
@@ -51,7 +50,7 @@ public final class BlockMap {
                 continue;
             }
 
-            if (indent < expectedIndent || firstChar == '-') {
+            if (indent < expectedIndent || cursor.sequenceDash()) {
                 attachTrailing(map, pending);
                 break;
             }
@@ -71,7 +70,7 @@ public final class BlockMap {
             KeyLine key = KeyLine.parse(cursor.trimmedContent());
             if (key == null) break;
 
-            int entryLine = cursor.line() + 1;
+            int valueOffset = key.value().start();
             MapNode.MapEntry entry = new MapNode.MapEntry(key.key(), new ScalarNode(null), key.keyStyle());
             entry.setLeadingLines(pending);
             pending = new ArrayList<>();
@@ -86,14 +85,15 @@ public final class BlockMap {
                 if (anchor != null) {
                     addBlanks(pending, fillAnchoredValue(entry, indent, anchor));
                 } else {
+                    char first = key.value().charAt(0);
                     entry.setValue(session.values().parse(key.value(), indent));
+                    if (key.inlineComment() == null) {
+                        Continuation.extend(cursor, entry.getValue(), first, indent);
+                    }
                 }
             }
 
-            if (entry.getValue().getMetadata().getLine() < 0) {
-                entry.getValue().getMetadata().setLine(entryLine);
-                entry.getValue().getMetadata().setColumn(indent + key.key().length() + 3);
-            }
+            cursor.place(entry.getValue(), valueOffset);
 
             put(map, entry);
             if (map.size() == 1) expectedIndent = indent;
@@ -121,7 +121,7 @@ public final class BlockMap {
         int nextIndent = cursor.indent();
         char nextFirst = cursor.firstChar();
         if (nextIndent > indent && nextFirst != 0) {
-            YamlNode value = nextFirst == '-'
+            YamlNode value = cursor.sequenceDash()
                     ? session.list().parse(nextIndent, nested)
                     : parse(nextIndent, nested);
             entry.setValue(value);
@@ -145,7 +145,7 @@ public final class BlockMap {
             int nextIndent = cursor.indent();
             char nextFirst = cursor.firstChar();
             if (nextIndent > indent && nextFirst != 0) {
-                YamlNode value = nextFirst == '-'
+                YamlNode value = cursor.sequenceDash()
                         ? session.list().parse(nextIndent, nested)
                         : parse(nextIndent, nested);
                 value.getMetadata().setAnchor(anchor);
@@ -180,14 +180,14 @@ public final class BlockMap {
         if (map.appendEntry(entry)) {
             return;
         }
-        switch (session.options().getDuplicateKeyBehavior()) {
-            case WARN_AND_OVERRIDE -> {
+        switch (session.options().duplicateKeys()) {
+            case WARN_LAST -> {
                 LSYAMLLogger.warn("Duplicate key '" + entry.getKey() + "', overriding previous value");
                 map.putEntry(entry);
             }
-            case WARN_AND_KEEP -> LSYAMLLogger.warn("Duplicate key '" + entry.getKey() + "', keeping first value");
-            case SILENT -> map.putEntry(entry);
-            case SILENT_AND_KEEP -> {
+            case WARN_FIRST -> LSYAMLLogger.warn("Duplicate key '" + entry.getKey() + "', keeping first value");
+            case LAST, ERROR -> map.putEntry(entry);
+            case FIRST -> {
             }
         }
     }

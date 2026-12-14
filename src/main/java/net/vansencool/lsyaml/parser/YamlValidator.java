@@ -2,8 +2,7 @@ package net.vansencool.lsyaml.parser;
 
 import net.vansencool.lsyaml.diagnostic.Diagnostic;
 import net.vansencool.lsyaml.parser.source.LineIndex;
-import net.vansencool.lsyaml.parser.source.Source;
-import org.jetbrains.annotations.NotNull;
+import net.vansencool.lsyaml.parser.source.Source;import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;

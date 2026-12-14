@@ -14,9 +14,9 @@ LSYAML offers lightning-fast parsing while retaining the original formatting of 
 
 ## Features at a glance
 
-- Very fast parsing (**up to ~35× faster than SnakeYAML** in [large-scale benchmarks](#benchmarks))
+- Very fast parsing (**over 10-20x faster than SnakeYAML** in [large-scale benchmarks](#benchmarks))
 - **Full format preservation** - comments, empty lines, indentation retained
-- **Lenient, fast, standard, and rich validation** modes, with Rust-style diagnostics (source spans, notes, suggested fixes)
+- **Lenient or validating** parsing, with optional warnings and duplicate key errors
 - **Runtime editing** of YAML nodes
 - Anchors and aliases support (`&anchor`, `*alias`)
 - Flow and block style collections
@@ -41,7 +41,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'net.vansencool:LSYAML:1.6.8'
+    implementation 'net.vansencool:LSYAML:2.0.0'
 }
 ```
 
@@ -60,7 +60,7 @@ dependencies {
 <dependency>
     <groupId>net.vansencool</groupId>
     <artifactId>LSYAML</artifactId>
-    <version>1.6.8</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -179,6 +179,7 @@ Benchmarks performed using JMH on:
 * **RAM:** 32 GB DDR5 (5200 MT/s, one ram stick)
 * **JVM:** 26 (GraalVM), run with `-XX:+UseCompactObjectHeaders`
 * **OS:** Linux 6.8
+* **LSYAML Version:** 2.0.0
 
 `-XX:+UseCompactObjectHeaders` (JDK 24+) shrinks object headers and helps every parser; the throughput table below uses it for all four columns.
 
@@ -186,40 +187,28 @@ Benchmarks performed using JMH on:
 
 ### Throughput (higher is better)
 
-Parsing runs in one of four modes:
+Parsing runs in one of these modes:
 
-- **Lenient** (`ParseOptions.lenient()`) - no validation, maximum speed.
-- **Fast validator** (`ParseOptions.strict(FastYamlValidator.newInstance())`) - checks the document is valid YAML 1.2 and reports where it is not, without the rich diagnostic machinery.
-- **Standard validator** (`ParseOptions.defaults()`) - every validity error with full Rust-style diagnostics, leaving duplicate keys to the parser and skipping schema warnings.
-- **Rich validator** (`ParseOptions.strict(RichYamlValidator.newInstance())`) - everything Standard reports plus duplicate keys and YAML 1.2 schema warnings such as `yes` as a boolean.
+- **Lenient** (`ParseOptions.lenient()`) - no validation, maximum speed. Lenient is not "accept any file": it still throws for errors the parser itself detects, such as a line it cannot read. For invalid YAML it does not detect, it may return an inaccurate result without any warning, so use a validating mode for files you do not control.
+- **Standard validator** (`ParseOptions.defaults()`) - every validity error with full Rust-style diagnostics.
+- **Standard validator with warnings** (`ParseOptions.builder().warnings(true).build()`) - also warns about duplicate anchors and YAML 1.1 scalar forms such as `yes` read as a boolean. Warnings are returned by `parseDetailed`.
+
+Duplicate keys are a separate setting, `ParseOptions.builder().duplicateKeys(...)`: `LAST` (the default, same as SnakeYAML), `FIRST`, `WARN_LAST`, `WARN_FIRST`, or `ERROR` to fail validation with a diagnostic at the repeated key.
 
 Hot throughput (JMH, steady state) across four workloads:
 
-| Workload | Lenient      | Fast validator | Standard validator | Rich validator | SnakeYAML    |
-| -------- | ------------ | -------------- | ------------------ | -------------- | ------------ |
-| Simple   | 7452 ops/ms  | 6469 ops/ms    | 3716 ops/ms        | 3095 ops/ms    | 280 ops/ms   |
-| Medium   | 613 ops/ms   | 468 ops/ms     | 462 ops/ms         | 385 ops/ms     | 40 ops/ms    |
-| Complex  | 1.640 ops/ms | 1.051 ops/ms   | 1.009 ops/ms       | 0.967 ops/ms   | 0.105 ops/ms |
-| Insane   | 0.132 ops/ms | 0.114 ops/ms   | 0.114 ops/ms       | 0.104 ops/ms   | 0.004 ops/ms |
+| Workload | Lenient      | Standard validator | Standard + warnings + duplicate keys | SnakeYAML    |
+| -------- | ------------ | ------------------ | ------------------------------------ | ------------ |
+| Simple   | 7265 ops/ms  | 3357 ops/ms        | 2646 ops/ms    | 267 ops/ms   |
+| Medium   | 556 ops/ms   | 432 ops/ms         | 374 ops/ms     | 40 ops/ms    |
+| Complex  | 1.517 ops/ms | 0.997 ops/ms       | 0.902 ops/ms   | 0.089 ops/ms |
+| Insane   | 0.107 ops/ms | 0.105 ops/ms       | 0.089 ops/ms   | 0.003 ops/ms |
 
-Standard, the default, tracks the Fast validator closely while still giving full diagnostics, because the checks it drops are the ones the parser already covers. Rich costs more for the extra duplicate key tracking and schema warnings. Every mode runs many times faster than SnakeYAML.
+Turning on `warnings(true)` and `duplicateKeys(DuplicateKeys.ERROR)` costs more for the extra key tracking and scalar checks. Every mode runs many times faster than SnakeYAML.
 
 The numbers above validate on the parsing thread. If you parse one large document at a time, `ParseOptions.builder().parallelValidation(true)` moves validation onto a second core so it overlaps the parse, reaching within a few percent of lenient past `DEFAULT_PARALLEL_THRESHOLD` (100 KB); below that it stays sequential, since the thread handoff costs more than the check itself.
 
 *Simple: flat key/value. Medium: nested sections. Complex: 218 KB, ~9k lines. Insane: 1.4 MB stress test with anchors, flow collections, and block scalars.*
-
-### Since the previous release
-
-Recent versions completely rewrote the parser and did many optimizations. Compared to `1.2.5`:
-
-Numbers are lenient throughput on both versions.
-
-| Workload | 1.2.5        | Current      | Speedup     |
-| -------- | ------------ | ------------ | ----------- |
-| Simple   | 572 ops/ms   | 7452 ops/ms  | **~13×**    |
-| Medium   | 46.3 ops/ms  | 613 ops/ms   | **~13×**    |
-| Complex  | 0.129 ops/ms | 1.640 ops/ms | **~13×**    |
-| Insane   | 0.024 ops/ms | 0.132 ops/ms | **~5.5×**   |
 
 ---
 
@@ -227,15 +216,15 @@ Numbers are lenient throughput on both versions.
 
 | Workload | LSYAML Lenient     | SnakeYAML   | Reduction     |
 | -------- | ---------- | ----------- | ------------- |
-| Simple   | 1.7 KB/op  | 15.7 KB/op  | **~89% less** |
-| Medium   | 18 KB/op   | 92 KB/op    | **~80% less** |
-| Complex  | 5.7 MB/op  | 30 MB/op    | **~81% less** |
-| Insane   | 77 MB/op   | 380 MB/op   | **~80% less** |
+| Simple   | 1.6 KB/op  | 13.9 KB/op  | **~89% less** |
+| Medium   | 15 KB/op   | 80 KB/op    | **~81% less** |
+| Complex  | 4.4 MB/op  | 23 MB/op    | **~81% less** |
+| Insane   | 55 MB/op   | 322 MB/op   | **~83% less** |
 
 ---
 
 > LSYAML consistently allocates far less memory and scales better under heavy
-> workloads, reaching up to **~35× higher throughput** than SnakeYAML while
+> workloads, reaching up to **~27× higher throughput** than SnakeYAML while
 > preserving comments, blank lines, and formatting that SnakeYAML discards.
 
 Full benchmark source: https://github.com/vansencool/LSYAML-Benchmark

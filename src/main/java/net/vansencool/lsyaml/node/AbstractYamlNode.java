@@ -216,50 +216,6 @@ public abstract class AbstractYamlNode implements YamlNode {
         return result.isEmpty() ? null : result;
     }
 
-    @Override
-    public @NotNull String toYaml() {
-        return toYaml(2, 0);
-    }
-
-    protected @NotNull String buildCommentPrefix(int indent, int currentLevel) {
-        if (leadingLines == null) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder();
-        String indentStr = " ".repeat(indent * currentLevel);
-        for (AdjacentLine line : leadingLines) {
-            if (line.isComment()) {
-                sb.append(indentStr).append("#").append(line.content()).append("\n");
-            } else {
-                sb.append("\n");
-            }
-        }
-        return sb.toString();
-    }
-
-    protected @NotNull String buildInlineComment() {
-        if (inlineComment != null) {
-            return " #" + inlineComment;
-        }
-        return "";
-    }
-
-    protected @NotNull String buildTrailingComments(int indent, int currentLevel) {
-        if (trailingLines == null || trailingLines.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder();
-        String indentStr = " ".repeat(indent * currentLevel);
-        for (AdjacentLine line : trailingLines) {
-            if (line.isComment()) {
-                sb.append("\n").append(indentStr).append("#").append(line.content());
-            } else {
-                sb.append("\n");
-            }
-        }
-        return sb.toString();
-    }
-
     protected void copyCommentsTo(@NotNull AbstractYamlNode target) {
         target.leadingLines = this.leadingLines == null ? null : new ArrayList<>(this.leadingLines);
         target.trailingLines = this.trailingLines == null ? null : new ArrayList<>(this.trailingLines);
