@@ -479,6 +479,9 @@ public final class ConfigLoader {
 
             try {
                 Object value = field.get(null);
+                if (value == null) {
+                    continue;
+                }
                 YamlNode node = NodeWriter.toNode(value, field);
 
                 Comment comment = field.getAnnotation(Comment.class);

@@ -84,7 +84,7 @@ public final class NodeWriter {
         MapBuilder builder = MapBuilder.create();
 
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            String key = String.valueOf(entry.getKey());
+            String key = key(entry.getKey());
             Object value = entry.getValue();
 
             if (value == null) {
@@ -95,6 +95,17 @@ public final class NodeWriter {
         }
 
         return builder.build();
+    }
+
+    /**
+     * Returns the YAML text of a map key, converted through its adapter when one is registered.
+     */
+    private static @NotNull String key(@Nullable Object key) {
+        if (key == null || key instanceof String) {
+            return String.valueOf(key);
+        }
+        YamlNode node = convertToNode(key, key.getClass());
+        return node instanceof ScalarNode scalar ? String.valueOf(scalar.getValue()) : String.valueOf(key);
     }
 
     /**
@@ -120,6 +131,9 @@ public final class NodeWriter {
 
             try {
                 Object value = field.get(branch);
+                if (value == null) {
+                    continue;
+                }
                 YamlNode node = toNode(value, field);
 
                 Comment comment = field.getAnnotation(Comment.class);

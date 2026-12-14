@@ -36,11 +36,11 @@ public final class ScalarFormat {
     /**
      * Returns a mapping key in its quote style, quoted when a plain key would not reparse.
      */
-    public static @NotNull String key(@NotNull String key, @NotNull ScalarStyle style, @NotNull WriteOptions options) {
+    public static @NotNull String key(@NotNull String key, @NotNull ScalarStyle style, @NotNull WriteOptions options, boolean flow) {
         if (options.quoteStyles() && style == ScalarStyle.SINGLE_QUOTED) {
             return "'" + key.replace("'", "''") + "'";
         }
-        if (options.quoteStyles() && style == ScalarStyle.DOUBLE_QUOTED || needsQuoting(key)) {
+        if (options.quoteStyles() && style == ScalarStyle.DOUBLE_QUOTED || unreadablePlain(key, flow)) {
             return "\"" + escape(key) + "\"";
         }
         return key;
@@ -90,21 +90,17 @@ public final class ScalarFormat {
                 .replace("\t", "\\t");
     }
 
-    private static boolean needsQuoting(@NotNull String text) {
-        if (text.isEmpty()) return true;
-        if (text.contains(": ") || text.contains(" #") || text.contains("\n")) return true;
-        if (text.startsWith("&") || text.startsWith("*") || text.startsWith("!")) return true;
-        if (text.startsWith("-") || text.startsWith("[") || text.startsWith("{")) return true;
-        if (text.startsWith("'") || text.startsWith("\"")) return true;
-        if ("true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text)) return true;
-        if ("null".equalsIgnoreCase(text) || "~".equals(text)) return true;
-        if ("yes".equalsIgnoreCase(text) || "no".equalsIgnoreCase(text)) return true;
-        if ("on".equalsIgnoreCase(text) || "off".equalsIgnoreCase(text)) return true;
-        try {
-            Double.parseDouble(text);
-            return true;
-        } catch (NumberFormatException e) {
-            return false;
+    private static boolean unreadablePlain(@NotNull String text, boolean flow) {
+        if (text.isEmpty() || !text.equals(text.strip())) return true;
+        if (text.indexOf(':') >= 0 || text.indexOf('\n') >= 0 || text.contains(" #") || text.contains("\t#")) return true;
+        char first = text.charAt(0);
+        if ("&*!|>'\"%@`#[{".indexOf(first) >= 0) return true;
+        if ((first == '-' || first == '?') && (text.length() == 1 || text.charAt(1) == ' ' || text.charAt(1) == '\t')) return true;
+        if (flow) {
+            for (int i = 0; i < text.length(); i++) {
+                if (",[]{}".indexOf(text.charAt(i)) >= 0) return true;
+            }
         }
+        return false;
     }
 }

@@ -71,7 +71,7 @@ public final class YamlWriter {
                 node(entry.getComplexKey(), level + 1, false);
                 sb.append('\n').append(indent).append(':');
             } else {
-                sb.append(ScalarFormat.key(entry.getKey(), entry.getKeyStyle(), options)).append(':');
+                sb.append(ScalarFormat.key(entry.getKey(), entry.getKeyStyle(), options, false)).append(':');
             }
             value(entry.getValue(), entry.getInlineComment(), level);
         }
@@ -158,7 +158,7 @@ public final class YamlWriter {
             sb.append("{\n");
             boolean first = true;
             for (MapNode.MapEntry entry : map.entries()) {
-                sb.append(first ? "" : ",\n").append(entryPad).append(ScalarFormat.key(entry.getKey(), entry.getKeyStyle(), options)).append(": ");
+                sb.append(first ? "" : ",\n").append(entryPad).append(ScalarFormat.key(entry.getKey(), entry.getKeyStyle(), options, true)).append(": ");
                 first = false;
                 flowValue(entry.getValue(), level + 1);
             }
@@ -168,7 +168,7 @@ public final class YamlWriter {
         sb.append('{');
         boolean first = true;
         for (MapNode.MapEntry entry : map.entries()) {
-            sb.append(first ? "" : ", ").append(ScalarFormat.key(entry.getKey(), entry.getKeyStyle(), options)).append(": ");
+            sb.append(first ? "" : ", ").append(ScalarFormat.key(entry.getKey(), entry.getKeyStyle(), options, true)).append(": ");
             first = false;
             flowValue(entry.getValue(), level + 1);
         }

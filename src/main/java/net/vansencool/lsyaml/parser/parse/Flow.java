@@ -1,13 +1,11 @@
 package net.vansencool.lsyaml.parser.parse;
 
 import net.vansencool.lsyaml.metadata.CollectionStyle;
-import net.vansencool.lsyaml.metadata.ScalarStyle;
 import net.vansencool.lsyaml.node.ListNode;
 import net.vansencool.lsyaml.node.MapNode;
 import net.vansencool.lsyaml.node.YamlNode;
 import net.vansencool.lsyaml.parser.text.Scan;
 import net.vansencool.lsyaml.parser.text.Slice;
-import net.vansencool.lsyaml.parser.text.Strings;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -116,7 +114,7 @@ public final class Flow {
         int base = pair.start();
         Slice valuePart = Slice.of(chars, base + colonIdx + 1, pair.end()).trim();
         Slice keyPart = pair.sub(0, colonIdx).trim();
-        map.putEntry(new MapNode.MapEntry(unquoteKey(keyPart), value(valuePart, origins), keyStyle(keyPart)));
+        map.putEntry(new MapNode.MapEntry(KeyLine.unquote(keyPart), value(valuePart, origins), KeyLine.styleOf(keyPart)));
     }
 
     private static @NotNull Slice strip(@NotNull Slice str, char open, char close) {
@@ -127,23 +125,5 @@ public final class Flow {
         if (start < end && chars[start] == open) start++;
         if (start < end && chars[end - 1] == close) end--;
         return Slice.of(chars, start, end).trim();
-    }
-
-
-    private static @NotNull String unquoteKey(@NotNull Slice key) {
-        if (key.length() >= 2 && key.startsWith('\'') && key.endsWith('\'')) {
-            String inner = key.sub(1, key.length() - 1).toString();
-            return inner.indexOf('\'') >= 0 ? inner.replace("''", "'") : inner;
-        }
-        if (key.length() >= 2 && key.startsWith('"') && key.endsWith('"')) {
-            return Strings.unescape(key.sub(1, key.length() - 1).toString());
-        }
-        return key.toString();
-    }
-
-    private static @NotNull ScalarStyle keyStyle(@NotNull Slice key) {
-        if (key.startsWith('\'') && key.endsWith('\'')) return ScalarStyle.SINGLE_QUOTED;
-        if (key.startsWith('"') && key.endsWith('"')) return ScalarStyle.DOUBLE_QUOTED;
-        return ScalarStyle.PLAIN;
     }
 }

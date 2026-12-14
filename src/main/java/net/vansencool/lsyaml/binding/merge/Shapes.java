@@ -41,7 +41,7 @@ public final class Shapes {
                 fields.put(FieldKeys.keyForField(field), shapes.field(field));
             }
         }
-        return new Shape.Fixed(fields, prune(null, root));
+        return new Shape.Fixed(fields, prune(null, root), null);
     }
 
     private @NotNull Shape field(@NotNull Field field) {
@@ -69,6 +69,7 @@ public final class Shapes {
             return template != null ? new Shape.Filled(template) : new Shape.Leaf();
         }
         if (TypeKinds.isBranchType(raw)) {
+            TypeKinds.requireFieldBound(raw);
             Shape.Fixed fixed = fixed(raw, field);
             return fixed.fields().isEmpty() ? new Shape.Leaf() : fixed;
         }
@@ -86,22 +87,29 @@ public final class Shapes {
             }
         }
         building.remove(type);
-        return new Shape.Fixed(fields, prune(via, type));
+        return new Shape.Fixed(fields, prune(via, type), defaults(type));
     }
 
     private static @Nullable YamlNode template(@NotNull Shape value, @NotNull Class<?> type) {
         if (value instanceof Shape.Filled filled) {
             return filled.template();
         }
-        if (!(value instanceof Shape.Fixed)) {
+        if (!(value instanceof Shape.Fixed fixed)) {
             return null;
         }
+        if (fixed.defaults() == null) {
+            throw new IllegalStateException("Config type " + type.getName() + " needs a no argument constructor for its defaults");
+        }
+        return fixed.defaults();
+    }
+
+    private static @Nullable YamlNode defaults(@NotNull Class<?> type) {
         try {
             var constructor = type.getDeclaredConstructor();
             constructor.setAccessible(true);
             return NodeWriter.convertToNode(constructor.newInstance(), type);
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Config type " + type.getName() + " needs a no argument constructor for its defaults", e);
+            return null;
         }
     }
 

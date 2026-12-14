@@ -15,10 +15,11 @@ public sealed interface Shape permits Shape.Fixed, Shape.Open, Shape.Filled, Sha
     /**
      * Section whose keys the config class declares.
      *
-     * @param fields shape of each declared key
-     * @param prune  whether undeclared disk keys are removed
+     * @param fields   shape of each declared key
+     * @param prune    whether undeclared disk keys are removed
+     * @param defaults the config class defaults, or null when it has none
      */
-    record Fixed(@NotNull Map<String, Shape> fields, boolean prune) implements Shape {
+    record Fixed(@NotNull Map<String, Shape> fields, boolean prune, @Nullable YamlNode defaults) implements Shape {
     }
 
     /**

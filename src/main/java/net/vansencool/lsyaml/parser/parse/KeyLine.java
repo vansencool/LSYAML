@@ -50,7 +50,7 @@ public final class KeyLine {
             }
         }
 
-        return new KeyLine(unquoteKey(keyPart), keyStyle(keyPart), valuePart, inlineComment);
+        return new KeyLine(unquote(keyPart), styleOf(keyPart), valuePart, inlineComment);
     }
 
     /**
@@ -81,18 +81,24 @@ public final class KeyLine {
         return inlineComment;
     }
 
-    private static @NotNull String unquoteKey(@NotNull Slice key) {
+    /**
+     * Returns the text of a key with its quotes removed, leaving the given slice unchanged.
+     */
+    public static @NotNull String unquote(@NotNull Slice key) {
         if (key.length() >= 2 && key.startsWith('\'') && key.endsWith('\'')) {
-            String inner = key.sub(1, key.length() - 1).toString();
+            String inner = key.copy().sub(1, key.length() - 1).toString();
             return inner.indexOf('\'') >= 0 ? inner.replace("''", "'") : inner;
         }
         if (key.length() >= 2 && key.startsWith('"') && key.endsWith('"')) {
-            return Strings.unescape(key.sub(1, key.length() - 1).toString());
+            return Strings.unescape(key.copy().sub(1, key.length() - 1).toString());
         }
         return key.toString();
     }
 
-    private static @NotNull ScalarStyle keyStyle(@NotNull Slice key) {
+    /**
+     * Returns the quote style of a key.
+     */
+    public static @NotNull ScalarStyle styleOf(@NotNull Slice key) {
         if (key.startsWith('\'') && key.endsWith('\'')) return ScalarStyle.SINGLE_QUOTED;
         if (key.startsWith('"') && key.endsWith('"')) return ScalarStyle.DOUBLE_QUOTED;
         return ScalarStyle.PLAIN;

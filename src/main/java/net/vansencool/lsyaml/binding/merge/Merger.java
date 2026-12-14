@@ -18,8 +18,8 @@ import java.util.Set;
  */
 public final class Merger {
 
-    private static final @NotNull Shape UNBOUND_KEEP = new Shape.Fixed(Map.of(), false);
-    private static final @NotNull Shape UNBOUND_PRUNE = new Shape.Fixed(Map.of(), true);
+    private static final @NotNull Shape UNBOUND_KEEP = new Shape.Fixed(Map.of(), false, null);
+    private static final @NotNull Shape UNBOUND_PRUNE = new Shape.Fixed(Map.of(), true, null);
 
     private boolean changed;
 
@@ -41,7 +41,8 @@ public final class Merger {
         }
         MapNode shippedMap = shipped instanceof MapNode m ? m : null;
         if (shape instanceof Shape.Fixed fixed) {
-            return fixed(diskMap, shippedMap, fixed, path);
+            MapNode source = shippedMap != null ? shippedMap : fixed.defaults() instanceof MapNode defaults ? defaults : null;
+            return fixed(diskMap, source, fixed, path);
         }
         if (shape instanceof Shape.Open open) {
             return open(diskMap, shippedMap, open, path);

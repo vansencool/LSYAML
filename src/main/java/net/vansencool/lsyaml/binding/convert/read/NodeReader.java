@@ -8,6 +8,8 @@ import net.vansencool.lsyaml.diagnostic.Diagnostic;
 import net.vansencool.lsyaml.diagnostic.DiagnosticBuilder;
 import net.vansencool.lsyaml.diagnostic.Severity;
 import net.vansencool.lsyaml.logger.LSYAMLLogger;
+import net.vansencool.lsyaml.metadata.ScalarStyle;
+import net.vansencool.lsyaml.node.type.ScalarType;
 import net.vansencool.lsyaml.node.ListNode;
 import net.vansencool.lsyaml.node.MapNode;
 import net.vansencool.lsyaml.node.ScalarNode;
@@ -47,6 +49,7 @@ public final class NodeReader {
         if (node == null) return null;
 
         Class<?> type = field.getType();
+        if (!type.isPrimitive() && unset(node)) return null;
 
         if (List.class.isAssignableFrom(type)) return fromListNode(node, field, lines);
         if (Set.class.isAssignableFrom(type)) {
@@ -217,7 +220,7 @@ public final class NodeReader {
     /**
      * Returns the map value for a field from a map node.
      */
-    private static @Nullable Map<String, ?> fromMapNode(@Nullable YamlNode node, @NotNull Field field) {
+    private static @Nullable Map<?, ?> fromMapNode(@Nullable YamlNode node, @NotNull Field field) {
         if (!(node instanceof MapNode mapNode)) {
             if (node != null) {
                 LSYAMLLogger.warn("Expected a map for field '" + field.getName() + "' but got " + node.getType());
@@ -226,22 +229,73 @@ public final class NodeReader {
         }
 
         Type genericType = field.getGenericType();
+        Class<?> keyType = String.class;
         Class<?> valueType = Object.class;
 
         if (genericType instanceof ParameterizedType pt) {
             Type[] typeArgs = pt.getActualTypeArguments();
+            if (typeArgs.length > 0 && typeArgs[0] instanceof Class<?> clazz) {
+                keyType = clazz;
+            }
             if (typeArgs.length > 1 && typeArgs[1] instanceof Class<?> clazz) {
                 valueType = clazz;
             }
         }
 
-        Map<String, Object> result = new LinkedHashMap<>();
+        Map<Object, Object> result = new LinkedHashMap<>();
         for (String key : mapNode.keys()) {
-            YamlNode child = mapNode.get(key);
-            Object value = convertFromNode(child, valueType);
-            result.put(key, value);
+            Object typedKey = key(key, keyType);
+            if (typedKey == null) {
+                LSYAMLLogger.warn("Skipped key '" + key + "' in field '" + field.getName() + "': not a valid " + keyType.getSimpleName());
+                continue;
+            }
+            result.put(typedKey, convertFromNode(mapNode.get(key), valueType));
         }
         return result;
+    }
+
+    /**
+     * Returns a map key converted to its declared type, or null when it does not convert.
+     */
+    private static @Nullable Object key(@NotNull String key, @NotNull Class<?> keyType) {
+        if (keyType == String.class || keyType == Object.class) {
+            return key;
+        }
+        ScalarNode node = new ScalarNode(key);
+        if (TypeKinds.isPrimitiveOrWrapper(keyType) && !fits(node.type(), keyType, key)) {
+            return null;
+        }
+        try {
+            return convertFromNode(node, keyType);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns whether a scalar of a YAML type converts to a primitive or wrapper type.
+     */
+    private static boolean fits(@NotNull ScalarType scalar, @NotNull Class<?> type, @NotNull String text) {
+        if (type == Integer.class || type == int.class || type == Short.class || type == short.class || type == Byte.class || type == byte.class) {
+            return scalar == ScalarType.INT;
+        }
+        if (type == Long.class || type == long.class) {
+            return scalar == ScalarType.INT || scalar == ScalarType.LONG;
+        }
+        if (type == Double.class || type == double.class || type == Float.class || type == float.class) {
+            return scalar == ScalarType.INT || scalar == ScalarType.LONG || scalar == ScalarType.DOUBLE;
+        }
+        if (type == Boolean.class || type == boolean.class) {
+            return scalar == ScalarType.BOOLEAN;
+        }
+        return text.length() == 1;
+    }
+
+    /**
+     * Returns whether a node is a plain null.
+     */
+    private static boolean unset(@NotNull YamlNode node) {
+        return node instanceof ScalarNode scalar && scalar.getStyle() == ScalarStyle.PLAIN && scalar.isNull();
     }
 
     /**
@@ -249,12 +303,13 @@ public final class NodeReader {
      */
     private static @Nullable Object fromBranchNode(@Nullable YamlNode node, @NotNull Class<?> type, @Nullable String[] lines) {
         if (!(node instanceof MapNode mapNode)) {
-            if (node != null) {
+            if (node != null && !unset(node)) {
                 LSYAMLLogger.warn("Expected a map for branch type " + type.getSimpleName() + " but got " + node.getType());
             }
             return null;
         }
 
+        TypeKinds.requireFieldBound(type);
         try {
             Object instance = type.getDeclaredConstructor().newInstance();
             for (Field field : type.getDeclaredFields()) {

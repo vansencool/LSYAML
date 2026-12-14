@@ -34,6 +34,15 @@ public final class TypeKinds {
     }
 
     /**
+     * Throws when a branch type is a record.
+     */
+    public static void requireFieldBound(@NotNull Class<?> type) {
+        if (type.isRecord()) {
+            throw new IllegalStateException(type.getName() + " is a record, which config binding cannot construct. Use a config class with field defaults, or register a ConfigAdapter for it");
+        }
+    }
+
+    /**
      * Returns whether a type is a branch type, a nested config object bound field by field.
      */
     public static boolean isBranchType(@NotNull Class<?> type) {
