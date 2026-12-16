@@ -101,13 +101,8 @@ public final class Merger {
         for (MapNode.MapEntry diskEntry : disk.entries()) {
             String key = diskEntry.getKey();
             MapNode.MapEntry shippedEntry = shipped != null ? shipped.getEntry(key) : null;
-            YamlNode value = diskEntry.getValue();
-            if (shape.template() != null) {
-                value = node(value, shape.template(), shape.value(), path + key + ".");
-            }
-            if (shippedEntry != null || shape.template() == null) {
-                value = node(value, shippedEntry != null ? shippedEntry.getValue() : null, shape.value(), path + key + ".");
-            }
+            YamlNode source = shippedEntry != null ? combined(shippedEntry.getValue(), shape.template()) : shape.template();
+            YamlNode value = node(diskEntry.getValue(), source, shape.value(), path + key + ".");
             MapNode.MapEntry entry = diskEntry.copy();
             entry.setValue(value);
             if (shippedEntry != null) {
@@ -144,6 +139,30 @@ public final class Merger {
             if (disk.getEntry(sourceEntry.getKey()) == null) {
                 out.putEntry(sourceEntry.copy());
                 changed = true;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Returns a source holding every key of the primary node plus the keys only the fallback has.
+     */
+    private static @NotNull YamlNode combined(@NotNull YamlNode primary, @Nullable YamlNode fallback) {
+        if (!(primary instanceof MapNode primaryMap) || !(fallback instanceof MapNode fallbackMap)) {
+            return primary;
+        }
+        MapNode out = start(primaryMap, null);
+        for (MapNode.MapEntry primaryEntry : primaryMap.entries()) {
+            MapNode.MapEntry entry = primaryEntry.copy();
+            MapNode.MapEntry fallbackEntry = fallbackMap.getEntry(primaryEntry.getKey());
+            if (fallbackEntry != null) {
+                entry.setValue(combined(primaryEntry.getValue(), fallbackEntry.getValue()));
+            }
+            out.putEntry(entry);
+        }
+        for (MapNode.MapEntry fallbackEntry : fallbackMap.entries()) {
+            if (primaryMap.getEntry(fallbackEntry.getKey()) == null) {
+                out.putEntry(fallbackEntry.copy());
             }
         }
         return out;

@@ -41,7 +41,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'net.vansencool:LSYAML:2.0.5'
+    implementation 'net.vansencool:LSYAML:2.0.6'
 }
 ```
 
@@ -60,7 +60,7 @@ dependencies {
 <dependency>
     <groupId>net.vansencool</groupId>
     <artifactId>LSYAML</artifactId>
-    <version>2.0.5</version>
+    <version>2.0.6</version>
 </dependency>
 ```
 
